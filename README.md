@@ -1,5 +1,8 @@
 # code-video-lab
 
+[![Smoke test](https://github.com/rongyaoidea/code-video-lab/actions/workflows/smoke.yml/badge.svg)](https://github.com/rongyaoidea/code-video-lab/actions/workflows/smoke.yml)
+[![Demo release](https://img.shields.io/badge/release-demo--v0.1-FF5B2E)](https://github.com/rongyaoidea/code-video-lab/releases/tag/demo-v0.1)
+
 用代码写视频的公开实验室：HTML / Canvas / SVG / WebGL 写画面，Chromium 逐帧截图，FFmpeg 编码成 MP4；最终导出交给 **GitHub Actions 公开仓库的免费 4 vCPU Linux runner** 并行跑。
 
 - 每个视频 = `videos/<slug>/index.html` 一个目录，纯静态、零构建
@@ -156,6 +159,22 @@ gh workflow run render.yml -f videos=hello-frames -f release_tag=v0.1
 - **runner 磁盘只有 14 GB**：不要落盘整段 PNG 序列；本管线是 PNG 管道直进 ffmpeg，临时文件只有几个 H.264 分段。
 - **长片拆段**：单视频超过几分钟时，可拆成多个 `<slug>-partN` 目录分别渲染，或后续给 workflow 加矩阵分片。
 - **本地窗口缩放无关**：canvas 按 `window.VIDEO` 的像素尺寸绘制，CSS 只负责铺满视口；`--scale` 通过 `deviceScaleFactor` 生效。
+
+## 实测：本地 vs 云端（2026-12-27）
+
+`hello-frames`，1920×1080 @ 30fps，240 帧，x264 `medium/crf16`：
+
+| | 本地 i7-6500U（2 核 4 线程 / 8 GB） | GitHub Actions 公开仓库 runner（4 vCPU / 16 GB） |
+|---|---|---|
+| worker 数 | 2（`--workers 2`） | 4（`workers=4`） |
+| 纯渲染耗时 | 129.7s（1.9 fps） | **33.1s（7.2 fps）** |
+| 成片 | 2.3 MB，H.264 yuv420p，BT.709 | 2.2 MB，H.264 yuv420p，BT.709 |
+| 整个任务实际耗时 | 约 2 分 10 秒 | 1 分 13 秒（含清理、装 FFmpeg/字体/Chromium、上传、发 Release） |
+
+- 看起来的加速比按纯渲染耗时算是 **约 3.9×**；算上 CI 一次性初始化，任务整体大约 1.8×，而且不占本机。
+- 云端 runner 是 4 vCPU；worker 从 2 提到 4 也是加速的一部分。
+- 两边帧内容一致（同样的帧数、尺寸、色彩标签），但 FFmpeg/x264 版本不同，MP4 文件不是逐字节相同。
+- 云端产物：<https://github.com/rongyaoidea/code-video-lab/releases/tag/demo-v0.1>（`hello-frames.mp4`）
 
 ## 许可
 
