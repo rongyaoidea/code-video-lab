@@ -1,0 +1,134 @@
+name: Render video
+
+on:
+  workflow_dispatch:
+    inputs:
+      videos:
+        description: 'Video slug(s): comma separated, or "all"'
+        required: true
+        default: 'hello-frames'
+        type: string
+      from:
+        description: 'Start time in seconds (optional)'
+        required: false
+        default: '0'
+        type: string
+      to:
+        description: 'End time in seconds (blank = end of video)'
+        required: false
+        default: ''
+        type: string
+      workers:
+        description: 'Parallel browser workers per video (1-4)'
+        required: false
+        default: '4'
+        type: string
+      crf:
+        description: 'x264 CRF, lower = better (default 16)'
+        required: false
+        default: '16'
+        type: string
+      scale:
+        description: 'Output scale: 1 = full resolution, 0.5 = half-res preview'
+        required: false
+        default: '1'
+        type: string
+      release_tag:
+        description: 'Optional: attach MP4s to this GitHub Release tag'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build render matrix
+        id: plan
+        env:
+          VIDEOS: ${{ inputs.videos }}
+        run: node harness/plan.mjs >> "$GITHUB_OUTPUT"
+      - name: Prepare release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "$TAG" \
+            --notes "Rendered in the cloud by GitHub Actions run [$GITHUB_RUN_NUMBER]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+
+  render:
+    needs: plan
+    name: render / ${{ matrix.video }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk fonts-noto-color-emoji
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Render ${{ matrix.video }}
+        env:
+          VIDEO: ${{ matrix.video }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          WORKERS: ${{ inputs.workers }}
+          CRF: ${{ inputs.crf }}
+          SCALE: ${{ inputs.scale }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=("$VIDEO" --workers "${WORKERS:-4}" --crf "${CRF:-16}" --scale "${SCALE:-1}")
+          if [[ -n "${FROM:-}" ]]; then args+=(--from "$FROM"); fi
+          if [[ -n "${TO:-}" ]]; then args+=(--to "$TO"); fi
+          node harness/render.mjs "${args[@]}"
+
+      - name: Upload MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ matrix.video }}-run${{ github.run_number }}-${{ github.run_attempt }}
+          path: videos/${{ matrix.video }}/out/*.mp4
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Attach to release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+          VIDEO: ${{ matrix.video }}
+        run: gh release upload "$TAG" "videos/$VIDEO/out/$VIDEO.mp4" --clobber

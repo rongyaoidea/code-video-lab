@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hello-frames — code-video-lab</title>
+<style>
+  @font-face {
+    font-family: 'Jost';
+    src: url('assets/fonts/Jost.ttf') format('truetype');
+    font-weight: 100 900;
+    font-display: block;
+  }
+  html, body { margin: 0; width: 100%; height: 100%; background: #0b0e13; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  // hello-frames — a pure-code motion study. No images, no footage, no timeline.
+  // Contract: every pixel is a pure function of t (seconds).
+  const W = 1920, H = 1080, FPS = 30, DURATION = 8.0;
+  const TOTAL = Math.round(DURATION * FPS); // 240
+  window.VIDEO = { width: W, height: H, fps: FPS, duration: DURATION };
+
+  const ctx = document.getElementById('stage').getContext('2d', { alpha: false });
+  const C = {
+    paper: [242, 234, 219],
+    muted: [142, 151, 166],
+    orange: [255, 91, 46],
+    lime: [199, 244, 100],
+    panel: [15, 19, 26],
+  };
+  const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const mix = (a, b, t) => [Math.round(lerp(a[0], b[0], t)), Math.round(lerp(a[1], b[1], t)), Math.round(lerp(a[2], b[2], t))];
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const smooth = (a, b, t) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
+  const easeOut = (x) => { x = clamp(x); return 1 - Math.pow(1 - x, 3); };
+  const easeOutQuint = (x) => { x = clamp(x); return 1 - Math.pow(1 - x, 5); };
+  const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  const easeOutExpo = (x) => { x = clamp(x); return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+
+  // ---------- text helpers -------------------------------------------------
+  function setFont(size, weight, tracking) {
+    ctx.font = `${weight} ${size}px Jost, "Segoe UI", sans-serif`;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.letterSpacing = tracking ? `${tracking}px` : '0px';
+  }
+  function measureText(str, size, weight, tracking = 0) {
+    setFont(size, weight, tracking);
+    return ctx.measureText(str).width;
+  }
+  function text(str, x, y, size, weight, color, tracking = 0, align = 'left') {
+    setFont(size, weight, tracking);
+    const w = ctx.measureText(str).width;
+    const visual = w - tracking; // trailing tracking is not ink
+    let dx = x;
+    if (align === 'center') dx = x - visual / 2;
+    else if (align === 'right') dx = x - visual;
+    ctx.fillStyle = color;
+    ctx.fillText(str, dx, y);
+    ctx.letterSpacing = '0px';
+    return visual;
+  }
+  function reveal(str, x, y, size, weight, color, p, opts = {}) {
+    if (p <= 0) return;
+    const tracking = opts.tracking || 0;
+    setFont(size, weight, tracking);
+    const w = ctx.measureText(str).width;
+    const visual = w - tracking;
+    let dx = x;
+    if (opts.align === 'center') dx = x - visual / 2;
+    else if (opts.align === 'right') dx = x - visual;
+    const e = easeOutQuint(p);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(dx - 16, y - size * 0.98, visual + 32, size * 1.3);
+    ctx.clip();
+    ctx.fillStyle = color;
+    ctx.fillText(str, dx, y + (1 - e) * size * 0.92);
+    ctx.restore();
+    ctx.letterSpacing = '0px';
+  }
+
+  // ---------- stage --------------------------------------------------------
+  function background(t) {
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#10151d');
+    g.addColorStop(0.55, '#0b0e13');
+    g.addColorStop(1, '#080a0e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(242,234,219,0.032)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x += 120) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
+    for (let y = 0; y <= H; y += 120) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
+    ctx.restore();
+
+    const gx = 1450 + Math.sin(t * 0.35) * 26, gy = 510 + Math.cos(t * 0.27) * 18;
+    const rg = ctx.createRadialGradient(gx, gy, 30, gx, gy, 700);
+    rg.addColorStop(0, `rgba(255,91,46,${(0.085 + 0.02 * Math.sin(t * 0.9)).toFixed(4)})`);
+    rg.addColorStop(0.5, 'rgba(255,91,46,0.032)');
+    rg.addColorStop(1, 'rgba(255,91,46,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, W, H);
+
+    const lg = ctx.createRadialGradient(180, 1000, 20, 180, 1000, 560);
+    lg.addColorStop(0, 'rgba(199,244,100,0.045)');
+    lg.addColorStop(1, 'rgba(199,244,100,0)');
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function hud(t) {
+    const frame = Math.min(TOTAL - 1, Math.floor(t * FPS + 1e-6));
+
+    ctx.fillStyle = rgba(C.paper, 0.1);
+    ctx.fillRect(96, 112, 1728, 1);
+
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.beginPath(); ctx.arc(108, 78, 7, 0, Math.PI * 2); ctx.fill();
+    const w1 = text('CODE-VIDEO-LAB', 130, 86, 21, 600, rgba(C.paper, 0.82), 4);
+    text('/  HELLO, FRAMES', 130 + w1 + 26, 86, 21, 500, rgba(C.muted, 0.9), 4);
+    text('1920 × 1080  ·  30 FPS  ·  H.264', 1824, 86, 20, 500, rgba(C.muted, 0.9), 3, 'right');
+
+    text(`t = ${t.toFixed(2)} s`, 104, 1018, 22, 500, rgba(C.paper, 0.72), 2);
+    text(`FRAME ${String(frame).padStart(3, '0')} / ${TOTAL}`, 1824, 1018, 22, 500, rgba(C.paper, 0.72), 2, 'right');
+
+    const x0 = 104, x1 = 1824, y = 1050;
+    ctx.fillStyle = rgba(C.paper, 0.12);
+    ctx.fillRect(x0, y, x1 - x0, 2);
+    const prog = clamp(t / DURATION);
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.fillRect(x0, y, (x1 - x0) * prog, 2);
+    ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * prog, y + 1, 6, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // ---------- scene A · title ---------------------------------------------
+  function sceneA(t) {
+    const kp = easeOut(seg(t, 0.08, 0.56));
+    ctx.save();
+    ctx.globalAlpha *= kp;
+    ctx.translate(0, (1 - kp) * 14);
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.fillRect(104, 274, 14, 14);
+    text('A PURE-CODE MOTION STUDY', 136, 289, 24, 600, rgba(C.paper, 0.74), 4.5);
+    ctx.restore();
+
+    reveal('CODE', 92, 520, 268, 800, rgba(C.paper, 1), seg(t, 0.12, 0.78), { tracking: -5 });
+    reveal('IS THE CAMERA.', 100, 646, 98, 600, rgba(C.orange, 1), seg(t, 0.38, 1.04), { tracking: 1.5 });
+
+    const dp = easeOut(seg(t, 0.9, 1.42));
+    ctx.save();
+    ctx.globalAlpha *= dp;
+    ctx.translate(0, (1 - dp) * 12);
+    text('FRAME = f(t)', 104, 752, 42, 600, rgba(C.paper, 0.92), 1);
+    text('No timeline. No keyframes. Just code.', 104, 800, 27, 400, rgba(C.muted, 0.95), 1.2);
+    ctx.restore();
+
+    // right lens
+    const appear = easeOutExpo(seg(t, 0.02, 0.95));
+    ctx.save();
+    ctx.translate(1450, 512);
+    const sc = lerp(0.86, 1, appear);
+    ctx.scale(sc, sc);
+    ctx.globalAlpha *= appear;
+
+    ctx.strokeStyle = rgba(C.paper, 0.14); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 322, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = rgba(C.paper, 0.08); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, 372, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(t * 0.55 - 0.6);
+    ctx.strokeStyle = rgba(C.orange, 0.95); ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.setLineDash([112, 46]);
+    ctx.beginPath(); ctx.arc(0, 0, 322, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+
+    const sweep = easeInOut(seg(t, 0.15, 1.7));
+    ctx.strokeStyle = rgba(C.lime, 0.92); ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, 254, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * sweep); ctx.stroke();
+
+    ctx.fillStyle = rgba(C.panel, 0.92);
+    ctx.beginPath(); ctx.arc(0, 0, 206, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = rgba(C.paper, 0.22); ctx.lineWidth = 1.5; ctx.stroke();
+
+    ctx.strokeStyle = rgba(C.paper, 0.1); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-206, 0); ctx.lineTo(206, 0); ctx.moveTo(0, -206); ctx.lineTo(0, 206); ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(t * 0.18);
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const r1 = i % 4 === 0 ? 186 : 194, r2 = 202;
+      ctx.strokeStyle = rgba(C.paper, i % 4 === 0 ? 0.4 : 0.18);
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); ctx.stroke();
+    }
+    ctx.restore();
+
+    const a1 = t * 1.25 - 0.9;
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.beginPath(); ctx.arc(Math.cos(a1) * 322, Math.sin(a1) * 322, 11, 0, Math.PI * 2); ctx.fill();
+    const a2 = -t * 0.8 + 0.5;
+    ctx.fillStyle = rgba(C.lime, 1);
+    ctx.beginPath(); ctx.arc(Math.cos(a2) * 372, Math.sin(a2) * 372, 6, 0, Math.PI * 2); ctx.fill();
+
+    text('f(t)', 0, -4, 98, 500, rgba(C.paper, 1), -1, 'center');
+    text('→ PIXELS', 0, 50, 23, 600, rgba(C.muted, 0.95), 4, 'center');
+    ctx.restore();
+  }
+
+  // ---------- scene B · the rule ------------------------------------------
+  function sceneB(t) {
+    const T = t - 2.0;
+
+    const kp = easeOut(seg(T, 0.02, 0.4));
+    ctx.save();
+    ctx.globalAlpha *= kp;
+    ctx.translate(0, (1 - kp) * 12);
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.fillRect(104, 250, 14, 14);
+    text('THE RULE', 136, 265, 24, 600, rgba(C.paper, 0.74), 4.5);
+    ctx.restore();
+
+    reveal('EVERY FRAME', 92, 424, 138, 700, rgba(C.paper, 1), seg(T, 0.08, 0.62), { tracking: -1.5 });
+    reveal('IS A FUNCTION', 92, 560, 138, 700, rgba(C.paper, 1), seg(T, 0.24, 0.78), { tracking: -1.5 });
+    reveal('OF TIME.', 92, 696, 138, 700, rgba(C.orange, 1), seg(T, 0.4, 0.94), { tracking: -1.5 });
+
+    const fp = easeOut(seg(T, 0.85, 1.2));
+    ctx.save();
+    ctx.globalAlpha *= fp;
+    ctx.translate((1 - fp) * -16, 0);
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.fillRect(104, 766, 4, 58);
+    const frame = Math.min(TOTAL - 1, Math.floor(t * FPS + 1e-6));
+    const fLabel = `f(${t.toFixed(2)})`;
+    const fw = text(fLabel, 130, 804, 38, 500, rgba(C.paper, 0.95), 0.5);
+    text('→', 130 + fw + 24, 802, 36, 400, rgba(C.muted, 0.95));
+    text('FRAME ' + String(frame).padStart(3, '0'), 130 + fw + 94, 804, 34, 600, rgba(C.lime, 0.98), 3);
+    ctx.restore();
+
+    // right panel
+    const px = 1160, py = 210, pw = 612, ph = 612;
+    const pp = easeOut(seg(T, -0.1, 0.42));
+    ctx.save();
+    ctx.globalAlpha *= pp;
+    ctx.translate((1 - pp) * 46, 0);
+    ctx.fillStyle = rgba(C.panel, 0.88);
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = rgba(C.paper, 0.16);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(px + 0.75, py + 0.75, pw - 1.5, ph - 1.5);
+
+    ctx.fillStyle = rgba(C.orange, 1);
+    const tk = 22, tw = 4;
+    ctx.fillRect(px, py, tk, tw); ctx.fillRect(px, py, tw, tk);
+    ctx.fillRect(px + pw - tk, py + ph - tw, tk, tw); ctx.fillRect(px + pw - tw, py + ph - tk, tw, tk);
+
+    text('SIGNAL / 01', px + 34, py + 50, 21, 600, rgba(C.paper, 0.72), 4);
+    text(`t = ${t.toFixed(2)} s`, px + pw - 34, py + 50, 21, 500, rgba(C.lime, 0.95), 2, 'right');
+    ctx.fillStyle = rgba(C.paper, 0.1);
+    ctx.fillRect(px + 34, py + 72, pw - 68, 1);
+
+    const n = 15, bw = 18, gap = 18;
+    const total = n * bw + (n - 1) * gap;
+    const sx = px + (pw - total) / 2;
+    const baseY = py + ph - 104;
+    const hs = [];
+    let peak = 0;
+    for (let i = 0; i < n; i++) {
+      const w1 = 0.5 + 0.5 * Math.sin(t * 2.8 + i * 0.52 - 0.9);
+      const w2 = 0.5 + 0.5 * Math.sin(t * 1.15 + i * 0.23 + 1.7);
+      const h = 46 + (0.72 * w1 + 0.28 * w2) * 372;
+      hs.push(h);
+      if (h > hs[peak]) peak = i;
+    }
+    for (let k = 1; k <= 3; k++) {
+      ctx.fillStyle = rgba(C.paper, 0.055);
+      ctx.fillRect(px + 34, baseY - k * 96, pw - 68, 1);
+    }
+    for (let i = 0; i < n; i++) {
+      const x = sx + i * (bw + gap), h = hs[i], y = baseY - h;
+      let col, alpha;
+      if (i === peak) { col = C.orange; alpha = 1; }
+      else if (i % 5 === 2) { col = C.lime; alpha = 0.92; }
+      else { col = C.paper; alpha = 0.82; }
+      ctx.fillStyle = rgba(col, alpha);
+      ctx.beginPath(); ctx.roundRect(x, y, bw, h, 4); ctx.fill();
+      ctx.fillStyle = rgba(C.paper, i === peak ? 0.9 : 0.28);
+      ctx.fillRect(x, y, bw, 3);
+    }
+    ctx.fillStyle = rgba(C.paper, 0.28);
+    ctx.fillRect(px + 34, baseY + 12, pw - 68, 1.5);
+
+    text('SAME CODE · ANY t', px + 34, py + ph - 36, 19, 600, rgba(C.muted, 0.95), 3);
+    text('f(t) → PIXELS', px + pw - 34, py + ph - 36, 19, 600, rgba(C.paper, 0.72), 3, 'right');
+    ctx.restore();
+  }
+
+  // ---------- scene C · the loom ------------------------------------------
+  function sceneC(t) {
+    const T = t - 4.5;
+    const frame = Math.min(TOTAL - 1, Math.floor(t * FPS + 1e-6));
+
+    const kp = easeOut(seg(T, 0.0, 0.34));
+    ctx.save();
+    ctx.globalAlpha *= kp;
+    ctx.translate(0, (1 - kp) * 12);
+    ctx.fillStyle = rgba(C.orange, 1);
+    ctx.fillRect(104, 244, 14, 14);
+    text('FRAME BY FRAME', 136, 259, 24, 600, rgba(C.paper, 0.74), 4.5);
+    ctx.restore();
+
+    const num = String(frame).padStart(3, '0');
+    reveal(num, 84, 592, 262, 800, rgba(C.paper, 1), seg(T, 0.02, 0.48), { tracking: -4 });
+    const nw = measureText(num, 262, 800, -4);
+    reveal('/ ' + TOTAL, 84 + nw + 26, 592, 60, 500, rgba(C.muted, 0.95), seg(T, 0.14, 0.58));
+
+    reveal('EVERY ONE DRAWN', 96, 692, 48, 600, rgba(C.paper, 0.96), seg(T, 0.2, 0.66), { tracking: 0.5 });
+    reveal('BY REQUEST.', 96, 748, 48, 600, rgba(C.orange, 1), seg(T, 0.3, 0.76), { tracking: 0.5 });
+
+    const bp = easeOut(seg(T, 0.48, 0.92));
+    ctx.save();
+    ctx.globalAlpha *= bp;
+    ctx.translate(0, (1 - bp) * 10);
+    text('No playback. No cache. t goes in, pixels come out.', 98, 814, 27, 400, rgba(C.muted, 0.96), 0.6);
+    ctx.restore();
+
+    const cols = 16, rows = 15, tile = 24, gap = 10;
+    const gx = 1150, gy = 246;
+    const gw = cols * tile + (cols - 1) * gap;
+    const gh = rows * tile + (rows - 1) * gap;
+    const gp = easeOut(seg(T, -0.08, 0.4));
+    ctx.save();
+    ctx.globalAlpha *= gp;
+    for (let i = 0; i < TOTAL; i++) {
+      const c = i % cols, r = Math.floor(i / cols);
+      const x = gx + c * (tile + gap), y = gy + r * (tile + gap);
+      if (i < frame) {
+        const col = mix(C.orange, C.lime, i / (TOTAL - 1));
+        ctx.fillStyle = rgba(col, 0.88);
+        ctx.beginPath(); ctx.roundRect(x, y, tile, tile, 4); ctx.fill();
+      } else if (i !== frame) {
+        ctx.strokeStyle = rgba(C.paper, 0.15);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(x + 0.75, y + 0.75, tile - 1.5, tile - 1.5, 4); ctx.stroke();
+      }
+    }
+    {
+      const c = frame % cols, r = Math.floor(frame / cols);
+      const x = gx + c * (tile + gap) + tile / 2, y = gy + r * (tile + gap) + tile / 2;
+      const s = tile * 1.35;
+      ctx.save();
+      ctx.shadowColor = rgba(C.paper, 0.75);
+      ctx.shadowBlur = 26;
+      ctx.fillStyle = rgba(C.paper, 1);
+      ctx.beginPath(); ctx.roundRect(x - s / 2, y - s / 2, s, s, 5); ctx.fill();
+      ctx.restore();
+    }
+    const bx = gx - 22, by = gy - 22, ex = gx + gw + 22, ey = gy + gh + 22, len = 26;
+    ctx.strokeStyle = rgba(C.orange, 0.9);
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'butt';
+    const corner = (x, y, dx, dy) => {
+      ctx.beginPath(); ctx.moveTo(x + dx * len, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * len); ctx.stroke();
+    };
+    corner(bx, by, 1, 1); corner(ex, by, -1, 1); corner(bx, ey, 1, -1); corner(ex, ey, -1, -1);
+    ctx.restore();
+
+    const cp = easeOut(seg(T, 0.35, 0.8));
+    ctx.save();
+    ctx.globalAlpha *= cp;
+    text('ONE TILE PER FRAME', gx, ey + 40, 21, 600, rgba(C.paper, 0.68), 3);
+    text(`t = ${t.toFixed(2)} s`, gx + gw, ey + 40, 21, 500, rgba(C.lime, 0.95), 2, 'right');
+    ctx.restore();
+  }
+
+  // ---------- scene D · end card ------------------------------------------
+  function sceneD(t) {
+    const T = t - 6.88;
+    const cx = 960, cy = 505;
+
+    const rp = easeOut(seg(T, 0, 0.6));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = rgba(C.paper, 0.055);
+    ctx.lineWidth = 1.5;
+    for (const r of [300, 410, 530]) {
+      ctx.beginPath(); ctx.arc(0, 0, r * lerp(0.92, 1, rp), 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+
+    const kp = easeOut(seg(T, 0.02, 0.4));
+    ctx.save();
+    ctx.globalAlpha *= kp;
+    const kick = 'PURE-CODE VIDEO STUDIO';
+    const kw = measureText(kick, 24, 600, 6) - 6;
+    text(kick, cx, 398, 24, 600, rgba(C.orange, 1), 6, 'center');
+    ctx.fillStyle = rgba(C.orange, 0.7);
+    ctx.fillRect(cx - kw / 2 - 110, 389, 76, 1.5);
+    ctx.fillRect(cx + kw / 2 + 34, 389, 76, 1.5);
+    ctx.restore();
+
+    const size = 154, weight = 700, tr = -3.5;
+    const main = 'code-video-lab';
+    const mw = measureText(main, size, weight, tr) - tr;
+    const dotW = measureText('.', size, weight, tr) - tr;
+    const x0 = cx - (mw + dotW) / 2;
+    reveal(main, x0, 566, size, weight, rgba(C.paper, 1), seg(T, 0.04, 0.5), { tracking: tr });
+    reveal('.', x0 + mw, 566, size, weight, rgba(C.orange, 1), seg(T, 0.12, 0.58), { tracking: tr });
+
+    const rl = easeOut(seg(T, 0.22, 0.7));
+    ctx.fillStyle = rgba(C.paper, 0.18);
+    ctx.fillRect(cx - 300 * rl, 604, 600 * rl, 1.5);
+
+    reveal('FRAME = f(t).  PUSH. RENDER. REPEAT.', cx, 668, 33, 500, rgba(C.paper, 0.86), seg(T, 0.16, 0.64), { tracking: 3.2, align: 'center' });
+
+    const lp = easeOut(seg(T, 0.28, 0.74));
+    const link = 'github.com/rongyaoidea/code-video-lab';
+    const lw = measureText(link, 29, 500, 1.2) - 1.2;
+    const chipW = lw + 84, chipH = 68, chipX = cx - chipW / 2, chipY = 736;
+    ctx.save();
+    ctx.globalAlpha *= lp;
+    ctx.translate(0, (1 - lp) * 14);
+    ctx.fillStyle = rgba(C.lime, 0.07);
+    ctx.beginPath(); ctx.roundRect(chipX, chipY, chipW, chipH, 34); ctx.fill();
+    ctx.strokeStyle = rgba(C.lime, 0.55);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(chipX, chipY, chipW, chipH, 34); ctx.stroke();
+    ctx.fillStyle = rgba(C.lime, 1);
+    ctx.beginPath(); ctx.arc(chipX + 34, chipY + chipH / 2, 5.5, 0, Math.PI * 2); ctx.fill();
+    text(link, chipX + 54, chipY + chipH / 2 + 10, 29, 500, rgba(C.lime, 0.98), 1.2);
+    ctx.restore();
+  }
+
+  // ---------- timeline -----------------------------------------------------
+  const scenes = [
+    { fn: sceneA, in: null,         out: [1.96, 2.24] },
+    { fn: sceneB, in: [2.0, 2.24],  out: [4.46, 4.72] },
+    { fn: sceneC, in: [4.5, 4.74],  out: [6.8, 7.04] },
+    { fn: sceneD, in: [6.88, 7.18], out: null },
+  ];
+
+  function frameAt(t) {
+    t = clamp(t, 0, DURATION);
+    background(t);
+    for (const sc of scenes) {
+      let a = 1;
+      if (sc.in) a *= smooth(sc.in[0], sc.in[1], t);
+      if (sc.out) a *= 1 - smooth(sc.out[0], sc.out[1], t);
+      if (a <= 0.001) continue;
+      ctx.save();
+      ctx.globalAlpha = a;
+      sc.fn(t);
+      ctx.restore();
+    }
+    hud(t);
+  }
+
+  window.renderAt = async (t) => { frameAt(Number(t) || 0); };
+
+  Promise.all([
+    document.fonts.load('800 100px Jost'),
+    document.fonts.load('700 100px Jost'),
+    document.fonts.load('600 100px Jost'),
+    document.fonts.load('500 100px Jost'),
+    document.fonts.load('400 100px Jost'),
+  ].map((p) => p.catch(() => [])))
+    .then(() => document.fonts.ready)
+    .then(() => { frameAt(0); window.__ready = true; });
+})();
+</script>
+</body>
+</html>

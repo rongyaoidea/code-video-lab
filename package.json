@@ -1,0 +1,19 @@
+{
+  "name": "code-video-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic code-driven video lab: HTML/canvas frames rendered by Playwright Chromium + FFmpeg, with free GitHub Actions runners.",
+  "scripts": {
+    "render": "node harness/render.mjs",
+    "stills": "node harness/render.mjs",
+    "new": "node harness/new.mjs",
+    "smoke": "node harness/render.mjs hello-frames --from 0 --to 1 --scale 0.5 --workers 2 --out out/smoke.mp4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1"
+  }
+}

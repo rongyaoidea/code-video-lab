@@ -1,0 +1,61 @@
+name: Smoke test
+
+on:
+  push:
+    paths:
+      - 'harness/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/**'
+      - 'videos/hello-frames/**'
+  pull_request:
+    paths:
+      - 'harness/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/**'
+      - 'videos/hello-frames/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk fonts-noto-color-emoji
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Render first second (half-res preview)
+        run: npm run smoke
+
+      - name: Upload smoke preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-run${{ github.run_number }}-${{ github.run_attempt }}
+          path: out/smoke.mp4
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
